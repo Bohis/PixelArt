@@ -55,6 +55,7 @@ dialog input[type=number]{width:90px}
  <div class="g"><button data-act="undo" id="bUndo" title="Отмена (Ctrl+Z)">↶ Отмена</button><button data-act="redo" id="bRedo" title="Повтор (Ctrl+Y)">↷ Повтор</button></div>
  <div class="g"><button data-act="clear" title="Очистить холст">Очистить</button><button data-act="flipH" title="Отразить по горизонтали">⇋</button><button data-act="flipV" title="Отразить по вертикали">⇅</button><button data-act="rotL" title="Повернуть на 90° против часовой">↺</button><button data-act="rotR" title="Повернуть на 90° по часовой">↻</button><button data-act="resizeCanvas">Размер холста</button><button data-act="resizeImage">Размер изображения</button></div>
  <div class="g"><button data-act="zoomOut" title="Отдалить (−)">−</button><button data-act="zoomIn" title="Приблизить (+)">+</button><button data-act="center">По центру</button><button data-act="fit">Вписать</button><button data-act="grid" id="bGrid">Сетка</button></div>
+ <div class="g"><button data-act="symH" id="bSymH" aria-pressed="false" title="Горизонтальная симметрия: отражение относительно вертикальной оси">Симметрия ↔</button><button data-act="symV" id="bSymV" aria-pressed="false" title="Вертикальная симметрия: отражение относительно горизонтальной оси">Симметрия ↕</button></div>
 </header>
 <div id="mid">
  <nav id="tools"></nav>
@@ -153,7 +154,7 @@ function stamp(d,x,y,c,s){
   const o=s>>1,w=d.width,h=d.height,a=d.data;
   for(let j=0;j<s;j++)for(let i=0;i<s;i++){
     const X=x-o+i,Y=y-o+j;
-    if(X>=0&&Y>=0&&X<w&&Y<h){const k=(Y*w+X)*4;a[k]=c[0];a[k+1]=c[1];a[k+2]=c[2];a[k+3]=c[3]}
+    if(X>=0&&Y>=0&&X<w&&Y<h){const k=(Y*w+X)*4;a[k]=c[0];a[k+1]=c[1];a[k+2]=c[2];a[k+3]=c[3];if(d.rec)d.rec.push(k)}
   }
 }
 function line(d,x0,y0,x1,y1,c,s){
@@ -197,6 +198,23 @@ function flood(d,sx,sy,c){
   return true;
 }
 
+/* Симметрия: зеркалирование уже нарисованных пикселей (точно для чётных и нечётных размеров) */
+function mirrorPoints(p,w,h){
+  const xs=symH?[p[0],w-1-p[0]]:[p[0]],ys=symV?[p[1],h-1-p[1]]:[p[1]],r=[];
+  for(const x of xs)for(const y of ys)r.push([x,y]);
+  return r;
+}
+function mirror(d){
+  const r=d.rec;d.rec=null;
+  if(!r||!(symH||symV))return;
+  const w=d.width,h=d.height,a=d.data,ks=[...new Set(r)];
+  const v=ks.map(k=>[a[k],a[k+1],a[k+2],a[k+3]]);
+  ks.forEach((k,n)=>{
+    const q=k>>2,x=q%w,y=(q-x)/w,c=v[n];
+    for(const [X,Y] of mirrorPoints([x,y],w,h)){const j=(Y*w+X)*4;a[j]=c[0];a[j+1]=c[1];a[j+2]=c[2];a[j+3]=c[3]}
+  });
+}
+
 /* ============ Состояние приложения ============ */
 const TOOLS=[['pencil','✎','Карандаш','B'],['eraser','⌫','Ластик','E'],['fill','▧','Заливка','G'],['picker','⌖','Пипетка','I'],['line','╱','Линия','L'],['rect','▭','Прямоугольник','U'],['ellipse','◯','Эллипс','O']];
 const KEYTOOL={KeyB:'pencil',KeyE:'eraser',KeyG:'fill',KeyI:'picker',KeyL:'line',KeyU:'rect',KeyO:'ellipse'};
@@ -210,7 +228,7 @@ const pals={
 for(const k in pals)pals[k]=pals[k].map(s=>toHex(parseColor(s)));
 try{const m=JSON.parse(localStorage.getItem('pxe-mine'));if(Array.isArray(m))pals['Моя палитра']=m.filter(s=>parseColor(s))}catch{}
 let curPal='Моя палитра',colors=[[0,0,0,255],[255,255,255,255]],slot=0;
-let tool='pencil',brush=1,shapeMode='outline',grid=true,delMode=false,dirty=false;
+let tool='pencil',brush=1,shapeMode='outline',grid=true,delMode=false,dirty=false,symH=false,symV=false;
 let z=8,ox=0,oy=0,vw=0,vh=0,space=false,hover=null,S=null;
 
 const doc=new Doc(),view=$('#view'),vx=view.getContext('2d'),stage=$('#stage');
@@ -238,6 +256,12 @@ function render(){
     vx.strokeStyle='rgba(128,128,140,.35)';vx.lineWidth=1;vx.stroke();
   }
   vx.strokeStyle='#5a5e70';vx.lineWidth=1;vx.strokeRect(ox-.5,oy-.5,iw+1,ih+1);
+  if(symH||symV){
+    vx.save();vx.strokeStyle='#ff4fa3';vx.lineWidth=1;vx.setLineDash([6,4]);vx.beginPath();
+    if(symH){const X=Math.round(ox+iw/2)+.5;vx.moveTo(X,oy-6);vx.lineTo(X,oy+ih+6)}
+    if(symV){const Y=Math.round(oy+ih/2)+.5;vx.moveTo(ox-6,Y);vx.lineTo(ox+iw+6,Y)}
+    vx.stroke();vx.restore();
+  }
   if(hover&&z>=3&&inside(hover)){
     const s=SIZED.includes(tool)&&tool!=='eraser'||tool==='eraser'?brush:1,o=s>>1;
     vx.globalCompositeOperation='difference';vx.strokeStyle='#fff';
@@ -292,7 +316,7 @@ function setTool(t){
 }
 function syncUI(){
   setTool(tool);$('#bs').value=brush;$('#bso').textContent=brush;$('#sm').value=shapeMode;
-  $('#bGrid').classList.toggle('on',grid);syncColors();syncPalette();hist.cb();
+  $('#bGrid').classList.toggle('on',grid);syncSym();syncColors();syncPalette();hist.cb();
 }
 function commit(){if(hist.push())dirty=true;render()}
 function pick(p,col){
@@ -302,8 +326,9 @@ function pick(p,col){
 }
 function paintStroke(p){
   const {t,col,cur}=S,c=t==='eraser'?[0,0,0,0]:colors[col];
-  if(t==='pencil'||t==='eraser')line(cur,S.last[0],S.last[1],p[0],p[1],c,brush);
-  else{cur.data.set(S.base.data);shape(cur,t,S.p0,p,c,colors[1-col],brush,shapeMode)}
+  if(t==='pencil'||t==='eraser'){cur.rec=[];line(cur,S.last[0],S.last[1],p[0],p[1],c,brush)}
+  else{cur.data.set(S.base.data);cur.rec=[];shape(cur,t,S.p0,p,c,colors[1-col],brush,shapeMode)}
+  mirror(cur);
   S.last=p;doc.x.putImageData(cur,0,0);render();
 }
 const scr=e=>{const r=view.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
@@ -318,7 +343,11 @@ view.addEventListener('pointerdown',e=>{
   const p=toImg(sx,sy),col=e.button===2?1:0;
   if(tool==='picker'){pick(p,col);return}
   if(tool==='fill'){
-    if(inside(p)){const d=doc.get();if(flood(d,p[0],p[1],colors[col])){doc.x.putImageData(d,0,0);commit()}}
+    if(inside(p)){
+      const d=doc.get();let ch=false;
+      for(const q of mirrorPoints(p,doc.w,doc.h))if(flood(d,q[0],q[1],colors[col]))ch=true;
+      if(ch){doc.x.putImageData(d,0,0);commit()}
+    }
     return;
   }
   view.setPointerCapture(e.pointerId);
@@ -377,7 +406,7 @@ function loadProject(txt){
     if(TOOLS.some(t=>t[0]===p.tool))tool=p.tool;
     brush=clamp(parseInt(p.brush)||1,1,32);
     if(['outline','fill','both'].includes(p.shape))shapeMode=p.shape;
-    grid=p.grid!==false;savePal();hist.reset();dirty=false;syncUI();fit();toast('Проект открыт');
+    grid=p.grid!==false;symH=!!p.symH;symV=!!p.symV;savePal();hist.reset();dirty=false;syncUI();fit();toast('Проект открыт');
   };
   img.src=p.image;
 }
@@ -413,7 +442,7 @@ const ACT={
     const r=new FileReader();r.onerror=()=>toast('Не удалось прочитать файл');r.onload=()=>loadProject(r.result);r.readAsText(f);
   },
   save(){
-    const p={app:'pixel-editor',version:1,w:doc.w,h:doc.h,image:doc.c.toDataURL('image/png'),palettes:pals,palette:curPal,colors:colors.map(toHex),tool,brush,shape:shapeMode,grid,zoom:z};
+    const p={app:'pixel-editor',version:1,w:doc.w,h:doc.h,image:doc.c.toDataURL('image/png'),palettes:pals,palette:curPal,colors:colors.map(toHex),tool,brush,shape:shapeMode,grid,symH,symV,zoom:z};
     download(new Blob([JSON.stringify(p)],{type:'application/json'}),'pixel-project.json');dirty=false;toast('Проект сохранён');
   },
   async import(){
@@ -437,8 +466,13 @@ const ACT={
     if(v){doc.scale(v.w,v.h);commit();center()}
   },
   zoomIn(){stepZoom(1)},zoomOut(){stepZoom(-1)},center,fit,
-  grid(){grid=!grid;$('#bGrid').classList.toggle('on',grid);render()}
+  grid(){grid=!grid;$('#bGrid').classList.toggle('on',grid);render()},
+  symH(){symH=!symH;syncSym();render()},
+  symV(){symV=!symV;syncSym();render()}
 };
+function syncSym(){
+  [['#bSymH',symH],['#bSymV',symV]].forEach(([s,on])=>{$(s).classList.toggle('on',on);$(s).setAttribute('aria-pressed',on)});
+}
 document.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>{b.blur();ACT[b.dataset.act]()}));
 
 /* ============ Панель инструментов и настройки ============ */
